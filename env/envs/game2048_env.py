@@ -14,6 +14,24 @@ import sys
 class IllegalMove(Exception):
     pass
 
+_render_font = None
+
+def get_render_font():
+  """Return the font used for tile labels in rgb_array renders.
+
+  Loaded once per process and shared by every env instance: render() is
+  called per frame, and building the font each time is wasteful - more so
+  on the fallback path, where it means raising and catching an exception
+  and re-parsing the embedded default font on every frame.
+  """
+  global _render_font
+  if _render_font is None:
+    try:
+      _render_font = ImageFont.truetype('Arial.ttf', 30)
+    except OSError:
+      _render_font = ImageFont.load_default()
+  return _render_font
+
 def stack(flat, layers=15):
   """Convert a [4, 4] board into [layers+1, 4, 4] one-hot representation.
 
@@ -137,10 +155,7 @@ class Game2048Env(gym.Env):
             pil_board = Image.new("RGB", (grid_size * 4, grid_size * 4))
             draw = ImageDraw.Draw(pil_board)
             draw.rectangle([0, 0, 4 * grid_size, 4 * grid_size], grey)
-            try:
-                fnt = ImageFont.truetype('Arial.ttf', 30)
-            except OSError:
-                fnt = ImageFont.load_default()
+            fnt = get_render_font()
 
             for y in range(4):
               for x in range(4):
