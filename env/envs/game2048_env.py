@@ -130,6 +130,7 @@ class Game2048Env(gym.Env):
                 1024: (0, 224, 32),
                 2048: (0, 192, 64),
                 4096: (0, 160, 96),
+                8192: (0, 128, 128),
             }
             grid_size = self.grid_size
 
@@ -146,6 +147,9 @@ class Game2048Env(gym.Env):
               for x in range(4):
                  o = self.get(y, x)
                  if o:
+                     # Tiles above 8192 have no colour defined, and their labels
+                     # are too wide for a tile at the current font size.
+                     assert o <= 8192, 'Rendering tiles above 8192 is not supported'
                      draw.rectangle([x * grid_size, y * grid_size, (x + 1) * grid_size, (y + 1) * grid_size], tile_colour_map[o])
                      bbox = draw.textbbox((0, 0), str(o), font=fnt)
                      text_x_size = bbox[2] - bbox[0]
