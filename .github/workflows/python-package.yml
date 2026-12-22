@@ -5,6 +5,7 @@ name: Python package
 
 on:
   push:
+    branches: [master]
   pull_request:
 
 jobs:
@@ -20,9 +21,9 @@ jobs:
       PYTHON: ${{ matrix.python-version }}
 
     steps:
-    - uses: actions/checkout@v2
+    - uses: actions/checkout@v7
     - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v2
+      uses: actions/setup-python@v7
       with:
         python-version: ${{ matrix.python-version }}
     - name: Install dependencies
@@ -41,7 +42,7 @@ jobs:
       run: |
         pytest --cov=training_data --cov=env --cov-report=xml .
     - name: Upload coverage to Codecov
-      uses: codecov/codecov-action@v1
+      uses: codecov/codecov-action@v7
       with:
         files: ./coverage.xml
         env_vars: OS,PYTHON
