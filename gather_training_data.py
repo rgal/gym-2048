@@ -118,12 +118,12 @@ def gather_training_data(env, model, data, results, seed=None):
 
             # Create graph of predictions
             raw_data = get_bar_chart(fig, predictions)
-            surf = pygame.image.fromstring(raw_data, (chart_height, chart_width), "RGBA")
+            surf = pygame.image.frombytes(raw_data, (chart_height, chart_width), "RGBA")
             screen.blit(surf, (4 * grid_size, 0))
 
             # Create graph of results
             raw_data2 = get_line_plot(fig2, results)
-            surf2 = pygame.image.fromstring(raw_data2, (chart_height, chart_width), "RGBA")
+            surf2 = pygame.image.frombytes(raw_data2, (chart_height, chart_width), "RGBA")
             screen.blit(surf2, (8 * grid_size, 0))
 
             pygame.display.update()
