@@ -5,11 +5,11 @@ name: Python package
 
 on:
   push:
-    branches: [master]
+    branches: [main]
   pull_request:
 
 # Supersede an in-progress run when a PR is pushed to again. Runs on
-# master are not cancelled, so every commit there keeps its own status
+# main are not cancelled, so every commit there keeps its own status
 # and coverage upload.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
