@@ -3,5 +3,5 @@ matplotlib
 numpy
 pillow
 pytest
-pygame
+pygame-ce
 torch
