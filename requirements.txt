@@ -5,3 +5,7 @@ pillow
 pytest
 pygame-ce
 torch
+# Reinforcement learning. sb3-contrib supplies MaskablePPO, used by
+# ppo_train.py to mask illegal moves; it pins a matching SB3 version.
+stable-baselines3>=2.7.0
+sb3-contrib>=2.7.0
