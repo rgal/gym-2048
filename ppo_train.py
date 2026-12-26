@@ -179,8 +179,17 @@ def train(args: argparse.Namespace) -> None:
         model.policy.load_state_dict(pretrained.policy.state_dict())
         print("  Pre-trained weights loaded.")
 
-    print("Compiling policy (first rollout will be slower)...")
-    model.policy = torch.compile(model.policy)
+    if args.compile:
+        # torch.compile wraps the policy in an OptimizedModule, which prefixes
+        # every state_dict key with "_orig_mod.". SB3 saves that state_dict
+        # verbatim, and on load the keys no longer match, so the weights are
+        # silently discarded and the policy stays at its initial values. Keep a
+        # handle on the real module so saves can use the unwrapped policy.
+        print("Compiling policy (first rollout will be slower)...")
+        uncompiled_policy = model.policy
+        model.policy = torch.compile(model.policy)
+    else:
+        uncompiled_policy = model.policy
 
     callbacks: list[BaseCallback] = [HighestTileCallback()]
     if args.video_freq > 0:
@@ -201,6 +210,8 @@ def train(args: argparse.Namespace) -> None:
     )
 
     final_path = f"ppo_model_final_{int(time.time())}.zip"
+    # Save the unwrapped policy so the checkpoint can actually be loaded.
+    model.policy = uncompiled_policy
     model.save(final_path)
     print(f"\nTraining complete. Model saved to {final_path}")
     env_instance.close()
@@ -255,6 +266,12 @@ def parse_args() -> argparse.Namespace:
 
     p.add_argument("--max-tile", type=int, default=2048,
                    help="End episode when this tile is reached (0 = no limit)")
+
+    p.add_argument("--compile", action="store_true",
+                   help="torch.compile the policy. Off by default: it speeds up "
+                        "training a little but any checkpoint written mid-run by "
+                        "--save-interval cannot be loaded back (the final save is "
+                        "unwrapped and is always fine).")
 
     p.add_argument("--no-mask", dest="mask", action="store_false",
                    help="Disable illegal-move masking and train with plain PPO. "
