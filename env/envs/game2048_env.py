@@ -213,6 +213,25 @@ class Game2048Env(gym.Env):
         """Report the highest tile on the board."""
         return np.max(self.Matrix)
 
+    def action_mask(self):
+        """Return a boolean mask of which actions would change the board.
+
+        Index i is True if action i is legal, using the same direction
+        numbering as move(): 0 up, 1 right, 2 down, 3 left. An illegal move
+        ends the episode (see step), so a caller that chooses only among
+        legal actions never terminates the game on a move that does nothing.
+
+        All four entries are False exactly when the game is over.
+        """
+        mask = np.zeros(4, dtype=bool)
+        for direction in range(4):
+            try:
+                self.move(direction, trial=True)
+                mask[direction] = True
+            except IllegalMove:
+                pass
+        return mask
+
     def move(self, direction, trial=False):
         """Perform one move of the game. Shift things to one side then,
         combine. directions 0, 1, 2, 3 are up, right, down, left.

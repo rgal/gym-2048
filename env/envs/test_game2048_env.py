@@ -248,6 +248,62 @@ class TestStep():
         assert obs.sum(axis=0).max() <= 1
         assert set(obs.flatten().tolist()) == {0, 1}
 
+class TestActionMask():
+    def test_mask_for_single_corner_tile(self):
+        b = game2048_env.Game2048Env()
+        b.reset(seed=0)
+        # One tile in the top-left corner: it cannot move up or left.
+        b.set_board(np.array([[2, 0, 0, 0],
+                              [0, 0, 0, 0],
+                              [0, 0, 0, 0],
+                              [0, 0, 0, 0]]))
+
+        # Actions are 0 up, 1 right, 2 down, 3 left.
+        assert b.action_mask().tolist() == [False, True, True, False]
+
+    def test_mask_does_not_change_the_board(self):
+        b = game2048_env.Game2048Env()
+        b.reset(seed=0)
+        b.set_board(np.array([[2, 4, 0, 0],
+                              [0, 2, 0, 0],
+                              [0, 0, 0, 0],
+                              [0, 0, 0, 0]]))
+        before = b.get_board().copy()
+
+        b.action_mask()
+
+        assert np.array_equal(b.get_board(), before)
+
+    def test_mask_all_false_when_game_over(self):
+        b = game2048_env.Game2048Env()
+        b.reset(seed=0)
+        # Full board with no equal neighbours: no move changes anything.
+        b.set_board(np.array([[2, 4, 2, 4],
+                              [4, 2, 4, 2],
+                              [2, 4, 2, 4],
+                              [4, 2, 4, 2]]))
+
+        assert b.action_mask().tolist() == [False, False, False, False]
+        assert b.isend()
+
+    @pytest.mark.parametrize('action', [0, 1, 2, 3])
+    def test_masked_out_actions_are_illegal_in_step(self, action):
+        b = game2048_env.Game2048Env()
+        b.reset(seed=0)
+        board = np.array([[2, 0, 0, 0],
+                          [0, 0, 0, 0],
+                          [0, 0, 0, 0],
+                          [0, 0, 0, 0]])
+        b.set_board(board)
+        legal = b.action_mask()[action]
+
+        _, _, terminated, _, info = b.step(action)
+
+        # A masked-out action is exactly one that step reports as illegal.
+        assert info['illegal_move'] == (not legal)
+        if not legal:
+            assert terminated
+
 class TestRender():
     def test_render_rgb_array_returns_image(self):
         b = game2048_env.Game2048Env()
