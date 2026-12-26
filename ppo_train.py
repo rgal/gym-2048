@@ -20,6 +20,8 @@ import numpy as np
 import torch
 import torch.nn as nn
 from stable_baselines3 import PPO
+from sb3_contrib import MaskablePPO
+from sb3_contrib.common.wrappers import ActionMasker
 from gymnasium.wrappers import RecordVideo
 from stable_baselines3.common.callbacks import BaseCallback, CheckpointCallback
 from stable_baselines3.common.env_util import make_vec_env
@@ -108,7 +110,10 @@ class VideoRecorderCallback(BaseCallback):
             obs, _ = eval_env.reset()
             done = False
             while not done:
-                action, _ = self.model.predict(obs, deterministic=True)
+                predict_kwargs = {}
+                if isinstance(self.model, MaskablePPO):
+                    predict_kwargs["action_masks"] = eval_env.unwrapped.action_mask()
+                action, _ = self.model.predict(obs, deterministic=True, **predict_kwargs)
                 obs, _, terminated, truncated, _ = eval_env.step(int(action))
                 done = terminated or truncated
             eval_env.close()
@@ -119,10 +124,19 @@ class VideoRecorderCallback(BaseCallback):
 # Training
 # ---------------------------------------------------------------------------
 
+def action_mask_fn(env) -> np.ndarray:
+    """Action mask for ActionMasker: which moves would change the board."""
+    return env.unwrapped.action_mask()
+
+
 def train(args: argparse.Namespace) -> None:
     max_tile = args.max_tile if args.max_tile > 0 else None
-    env_instance = make_vec_env("2048-v0", n_envs=args.n_envs,
-                                env_kwargs={"max_tile": max_tile})
+    env_instance = make_vec_env(
+        "2048-v0", n_envs=args.n_envs,
+        env_kwargs={"max_tile": max_tile},
+        wrapper_class=ActionMasker if args.mask else None,
+        wrapper_kwargs={"action_mask_fn": action_mask_fn} if args.mask else None,
+    )
 
     policy_kwargs = dict(
         features_extractor_class=ResNetExtractor,
@@ -137,7 +151,9 @@ def train(args: argparse.Namespace) -> None:
     # SB3 lr schedule receives progress_remaining: 1.0 → 0.0
     lr = (lambda p: args.lr * p) if args.anneal_lr else args.lr
 
-    model = PPO(
+    algo = MaskablePPO if args.mask else PPO
+    print(f"Algorithm: {algo.__name__} (illegal-move masking {'on' if args.mask else 'off'})")
+    model = algo(
         "CnnPolicy",
         env_instance,
         learning_rate=lr,
@@ -163,8 +179,17 @@ def train(args: argparse.Namespace) -> None:
         model.policy.load_state_dict(pretrained.policy.state_dict())
         print("  Pre-trained weights loaded.")
 
-    print("Compiling policy (first rollout will be slower)...")
-    model.policy = torch.compile(model.policy)
+    if args.compile:
+        # torch.compile wraps the policy in an OptimizedModule, which prefixes
+        # every state_dict key with "_orig_mod.". SB3 saves that state_dict
+        # verbatim, and on load the keys no longer match, so the weights are
+        # silently discarded and the policy stays at its initial values. Keep a
+        # handle on the real module so saves can use the unwrapped policy.
+        print("Compiling policy (first rollout will be slower)...")
+        uncompiled_policy = model.policy
+        model.policy = torch.compile(model.policy)
+    else:
+        uncompiled_policy = model.policy
 
     callbacks: list[BaseCallback] = [HighestTileCallback()]
     if args.video_freq > 0:
@@ -185,6 +210,8 @@ def train(args: argparse.Namespace) -> None:
     )
 
     final_path = f"ppo_model_final_{int(time.time())}.zip"
+    # Save the unwrapped policy so the checkpoint can actually be loaded.
+    model.policy = uncompiled_policy
     model.save(final_path)
     print(f"\nTraining complete. Model saved to {final_path}")
     env_instance.close()
@@ -239,6 +266,19 @@ def parse_args() -> argparse.Namespace:
 
     p.add_argument("--max-tile", type=int, default=2048,
                    help="End episode when this tile is reached (0 = no limit)")
+
+    p.add_argument("--compile", action="store_true",
+                   help="torch.compile the policy. Off by default: it speeds up "
+                        "training a little but any checkpoint written mid-run by "
+                        "--save-interval cannot be loaded back (the final save is "
+                        "unwrapped and is always fine).")
+
+    p.add_argument("--no-mask", dest="mask", action="store_false",
+                   help="Disable illegal-move masking and train with plain PPO. "
+                        "Masking is on by default: an illegal move ends the episode, "
+                        "so an unmasked agent spends most of its training signal "
+                        "learning not to kill itself.")
+    p.set_defaults(mask=True)
 
     p.add_argument("--pretrained", default=None,
                    help="Path to BC pre-trained model from pretrain_bc.py (no .zip extension)")
