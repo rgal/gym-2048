@@ -52,6 +52,10 @@ def stack(flat, layers=15):
 class Game2048Env(gym.Env):
     metadata = {'render_modes': ['ansi', 'human', 'rgb_array'], 'render_fps': 4}
     _all_positions = [(r, c) for r in range(4) for c in range(4)]
+    # Indices into the flattened (row-major) board, one tuple per line.
+    # _columns are read top to bottom, _rows left to right.
+    _columns = tuple(tuple(r * 4 + c for r in range(4)) for c in range(4))
+    _rows = tuple(tuple(r * 4 + c for c in range(4)) for r in range(4))
 
     def __init__(self, render_mode: str | None = None, max_tile: int | None = None):
         # Definitions for game. Board must be square.
@@ -222,15 +226,52 @@ class Game2048Env(gym.Env):
         legal actions never terminates the game on a move that does nothing.
 
         All four entries are False exactly when the game is over.
+
+        This answers legality only, so it does not transform the board the way
+        move() does. Scanning one line (row or column), a move along it changes
+        the board if and only if either
+
+        * a tile has an empty cell ahead of it in the direction of travel, so
+          it slides, or
+        * two adjacent tiles hold equal values, so they merge.
+
+        The second test only needs to look at *adjacent* cells: if no tile
+        slides then the line is already packed against the far side, so
+        compacting it cannot bring a new pair together. A row decides left and
+        right, a column decides up and down, so one pass over the 16 cells
+        settles all four directions.
         """
-        mask = np.zeros(4, dtype=bool)
-        for direction in range(4):
-            try:
-                self.move(direction, trial=True)
-                mask[direction] = True
-            except IllegalMove:
-                pass
-        return mask
+        board = self.Matrix.reshape(-1).tolist()
+        # Directions are 0 up, 1 right, 2 down, 3 left. Travelling towards the
+        # start of a column is up and towards its end is down; for a row they
+        # are left and right.
+        legal = [False, False, False, False]
+        for lines, towards_start, towards_end in ((self._columns, 0, 2),
+                                                  (self._rows, 3, 1)):
+            for line in lines:
+                previous = 0
+                seen_empty = False
+                seen_tile = False
+                for i in line:
+                    value = board[i]
+                    if value:
+                        if seen_empty:
+                            # An empty cell nearer the start: this tile slides.
+                            legal[towards_start] = True
+                        if value == previous:
+                            # Equal neighbours merge whichever way they move.
+                            legal[towards_start] = legal[towards_end] = True
+                        seen_tile = True
+                    else:
+                        if seen_tile:
+                            # An empty cell past a tile: that tile slides here.
+                            legal[towards_end] = True
+                        seen_empty = True
+                    previous = value
+                if legal[towards_start] and legal[towards_end]:
+                    # Nothing the remaining lines say can change the answer.
+                    break
+        return np.array(legal)
 
     def move(self, direction, trial=False):
         """Perform one move of the game. Shift things to one side then,
@@ -311,14 +352,8 @@ class Game2048Env(gym.Env):
         if (self.Matrix == 0).any():
             return False
 
-        for direction in range(4):
-            try:
-                self.move(direction, trial=True)
-                # Not the end if we can do any move
-                return False
-            except IllegalMove:
-                pass
-        return True
+        # Not the end if we can do any move.
+        return not self.action_mask().any()
 
     def get_board(self):
         """Retrieve the whole board, useful for testing."""
