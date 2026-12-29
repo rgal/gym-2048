@@ -25,6 +25,7 @@ from sb3_contrib.common.wrappers import ActionMasker
 from gymnasium.wrappers import RecordVideo
 from stable_baselines3.common.callbacks import BaseCallback, CheckpointCallback
 from stable_baselines3.common.env_util import make_vec_env
+from stable_baselines3.common.vec_env import VecNormalize
 from stable_baselines3.common.torch_layers import BaseFeaturesExtractor
 
 import env  # noqa: F401 — registers 2048-v0
@@ -138,14 +139,29 @@ def train(args: argparse.Namespace) -> None:
         wrapper_kwargs={"action_mask_fn": action_mask_fn} if args.mask else None,
     )
 
+    if args.norm_reward:
+        # Reward is raw score gained, so a single merge can pay thousands and
+        # returns reach tens of thousands. The critic regresses onto those
+        # directly, which makes its loss huge and its gradients with it.
+        # VecNormalize divides rewards by a running estimate of the return's
+        # standard deviation; gamma must match the discount used to form those
+        # returns. Observations are one-hot and are left alone, which also
+        # means nothing extra has to be restored at evaluation time.
+        print("Normalising rewards (observations left as-is)")
+        env_instance = VecNormalize(env_instance, norm_obs=False,
+                                    norm_reward=True, gamma=args.gamma)
+
     policy_kwargs = dict(
         features_extractor_class=ResNetExtractor,
         features_extractor_kwargs=dict(
             filters=args.filters,
             residual_blocks=args.residual_blocks,
         ),
-        # No extra MLP layers — extractor output goes straight to the heads
-        net_arch=[],
+        # Policy head reads the extractor output directly. The value head gets
+        # a hidden layer when --vf-hidden is set: with net_arch=[] the critic
+        # is a single linear map to a scalar, which is thin for a value
+        # function this nonlinear.
+        net_arch=[] if args.vf_hidden <= 0 else dict(pi=[], vf=[args.vf_hidden]),
     )
 
     # SB3 lr schedule receives progress_remaining: 1.0 → 0.0
@@ -260,6 +276,18 @@ def parse_args() -> argparse.Namespace:
                    help="Hold the learning rate constant instead of decaying it "
                         "linearly to 0 over training (annealing is on by default)")
     p.set_defaults(anneal_lr=True)
+
+    p.add_argument("--no-norm-reward", dest="norm_reward", action="store_false",
+                   help="Feed raw rewards to the critic instead of scaling them by a "
+                        "running estimate of the return's standard deviation "
+                        "(normalisation is on by default; observations are never "
+                        "normalised)")
+    p.set_defaults(norm_reward=True)
+
+    p.add_argument("--vf-hidden", type=int, default=0,
+                   help="Width of a hidden layer in the value head (0 = none, the "
+                        "default). Measured worse than no hidden layer, so this "
+                        "exists for further investigation rather than for use")
 
     p.add_argument("--filters", type=int, default=64,
                    help="Conv filters in ResNet trunk")
