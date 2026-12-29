@@ -6,7 +6,7 @@ Reward:      Score gained per move; 0 and terminated on illegal move.
 
 Usage:
     python ppo_train.py
-    python ppo_train.py --total-timesteps 10_000_000 --filters 128 --anneal-lr
+    python ppo_train.py --total-timesteps 10_000_000 --filters 128
 """
 
 from __future__ import annotations
@@ -256,8 +256,10 @@ def parse_args() -> argparse.Namespace:
 
     p.add_argument("--lr", type=float, default=3e-4,
                    help="Learning rate")
-    p.add_argument("--anneal-lr", action="store_true",
-                   help="Linearly decay LR to 0 over training")
+    p.add_argument("--no-anneal-lr", dest="anneal_lr", action="store_false",
+                   help="Hold the learning rate constant instead of decaying it "
+                        "linearly to 0 over training (annealing is on by default)")
+    p.set_defaults(anneal_lr=True)
 
     p.add_argument("--filters", type=int, default=64,
                    help="Conv filters in ResNet trunk")
