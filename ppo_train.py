@@ -266,8 +266,11 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--residual-blocks", type=int, default=4,
                    help="Number of residual blocks")
 
-    p.add_argument("--max-tile", type=int, default=2048,
-                   help="End episode when this tile is reached (0 = no limit)")
+    p.add_argument("--max-tile", type=int, default=0,
+                   help="End the episode when this tile is reached (0 = no limit, "
+                        "the default). A limit caps what the agent can ever learn: "
+                        "it never sees a board beyond that tile, so it cannot learn "
+                        "to play on past it")
 
     p.add_argument("--compile", action="store_true",
                    help="torch.compile the policy. Off by default: it speeds up "
