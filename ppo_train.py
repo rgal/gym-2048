@@ -241,7 +241,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--n-epochs", type=int, default=4,
                    help="Number of epochs per rollout")
 
-    p.add_argument("--gamma", type=float, default=0.99,
+    p.add_argument("--gamma", type=float, default=0.997,
                    help="Discount factor")
     p.add_argument("--gae-lambda", type=float, default=0.95,
                    help="GAE lambda")
