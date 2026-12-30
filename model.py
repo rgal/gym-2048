@@ -8,14 +8,23 @@ import torch.nn as nn
 
 
 class ResidualBlock(nn.Module):
-    """A residual block with two convolutional layers and batch normalisation."""
+    """A residual block with two convolutional layers and normalisation.
 
-    def __init__(self, filters: int) -> None:
+    Args:
+        filters: Channel count in and out.
+        norm: Callable taking the channel count and returning a norm layer.
+            Defaults to BatchNorm2d, so existing callers are unaffected.
+            Pass a GroupNorm factory to get normalisation that does not
+            depend on the batch, which matters in on-policy RL where the
+            rollout and update passes see different batch statistics.
+    """
+
+    def __init__(self, filters: int, norm=nn.BatchNorm2d) -> None:
         super().__init__()
         self.conv1 = nn.Conv2d(filters, filters, kernel_size=3, padding=1, bias=False)
-        self.bn1 = nn.BatchNorm2d(filters)
+        self.bn1 = norm(filters)
         self.conv2 = nn.Conv2d(filters, filters, kernel_size=3, padding=1, bias=False)
-        self.bn2 = nn.BatchNorm2d(filters)
+        self.bn2 = norm(filters)
         self.relu = nn.ReLU(inplace=True)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
