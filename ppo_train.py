@@ -48,16 +48,31 @@ class ResNetExtractor(BaseFeaturesExtractor):
         observation_space: gym.spaces.Box,
         filters: int = 64,
         residual_blocks: int = 4,
+        norm_layer: str = "batch",
+        groups: int = 8,
     ) -> None:
         board_layers, board_h, board_w = observation_space.shape
         features_dim = filters * board_h * board_w
         super().__init__(observation_space, features_dim=features_dim)
 
+        # GroupNorm is batch-independent and behaves identically in train and
+        # eval mode. BatchNorm does not: SB3 collects rollouts in eval mode
+        # (running statistics) and computes the update in train mode (batch
+        # statistics), so the policy that generated the data is not the one
+        # being optimised, which distorts PPO's importance ratio.
+        if norm_layer == "group":
+            def norm(channels):
+                return nn.GroupNorm(min(groups, channels), channels)
+        elif norm_layer == "batch":
+            norm = nn.BatchNorm2d
+        else:
+            raise ValueError(f"unknown norm_layer {norm_layer!r}: use batch or group")
+
         self.trunk = nn.Sequential(
             nn.Conv2d(board_layers, filters, kernel_size=3, padding=1, bias=False),
-            nn.BatchNorm2d(filters),
+            norm(filters),
             nn.ReLU(inplace=True),
-            *[ResidualBlock(filters) for _ in range(residual_blocks)],
+            *[ResidualBlock(filters, norm=norm) for _ in range(residual_blocks)],
             nn.Flatten(),
         )
 
@@ -156,6 +171,7 @@ def train(args: argparse.Namespace) -> None:
         features_extractor_kwargs=dict(
             filters=args.filters,
             residual_blocks=args.residual_blocks,
+            norm_layer=args.norm_layer,
         ),
         # Policy head reads the extractor output directly. The value head gets
         # a hidden layer when --vf-hidden is set: with net_arch=[] the critic
@@ -288,6 +304,12 @@ def parse_args() -> argparse.Namespace:
                    help="Width of a hidden layer in the value head (0 = none, the "
                         "default). Measured worse than no hidden layer, so this "
                         "exists for further investigation rather than for use")
+
+    p.add_argument("--norm-layer", choices=("batch", "group"), default="batch",
+                   help="Normalisation in the ResNet trunk. 'group' is "
+                        "batch-independent and identical in train and eval mode; "
+                        "'batch' is the default and what every recorded result "
+                        "used")
 
     p.add_argument("--filters", type=int, default=64,
                    help="Conv filters in ResNet trunk")
